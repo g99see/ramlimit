@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ramlimit
+Comment=Limit RAM usage of processes (cgroups v2)
+Exec=ramlimit
+Icon=ramlimit
+Terminal=true
+Categories=System;Monitor;
