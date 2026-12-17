@@ -1,0 +1,44 @@
+name: AppImage
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the AppImage to"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Build AppImage
+        run: ./build-appimage.sh
+
+      - name: Smoke test
+        run: |
+          APP=dist/ramlimit-x86_64.AppImage
+          chmod +x "$APP"
+          "$APP" --appimage-extract-and-run --version
+          "$APP" --appimage-extract-and-run top -n 5
+          "$APP" --appimage-extract-and-run --help >/dev/null
+          # the bundled Python must have curses for the TUI
+          "$APP" --appimage-extract >/dev/null
+          squashfs-root/usr/python/bin/python3 -c "import curses, _curses; print('curses ok')"
+
+      - name: Publish to release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "ramlimit ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/ramlimit-x86_64.AppImage --clobber
