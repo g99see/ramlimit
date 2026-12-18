@@ -40,7 +40,7 @@ class Data:
             cg = p.get("ControlGroup", "")
             pids = rl.cgroup_pids(cg)
             limits.append(dict(
-                unit=unit, pids=pids,
+                unit=unit, pids=pids, pid=rl.main_pid(pids),
                 names=sorted({rl.proc_name(x) for x in pids}),
                 rss=sum(rl.proc_rss(x) for x in pids),
                 cur=rl.num(p.get("MemoryCurrent")),
@@ -55,7 +55,7 @@ class Data:
         for rss, name, pids in rl.top_procs(10_000):
             units = {rl.unit_of_pid(p) for p in pids} - {None}
             unit = units.pop() if len(units) == 1 else None
-            procs.append(dict(name=name, pids=pids, rss=rss, unit=unit,
+            procs.append(dict(name=name, pids=pids, pid=rl.main_pid(pids), rss=rss, unit=unit,
                               lim=by_unit.get(unit)))
         self.procs = procs
         self.stamp = time.time()
@@ -266,7 +266,11 @@ class App:
     def rows(self):
         if self.tab == 0:
             f = self.filter.lower()
-            return [p for p in self.d.procs if f in p["name"].lower()] if f else self.d.procs
+            if not f:
+                return self.d.procs
+            if f.isdigit():  # a number filters by PID (any process of the group)
+                return [p for p in self.d.procs if f in p["name"].lower() or int(f) in p["pids"]]
+            return [p for p in self.d.procs if f in p["name"].lower()]
         return self.d.limits
 
     # --- drawing ---
@@ -334,7 +338,7 @@ class App:
 
     def draw_procs(self, y, h, W):
         s = self.s
-        put(s, y, 1, f"{'MEMORY':>8} {'PROC':>4}  {'LIMIT':>8}  {'USED OF LIMIT':<16}  NAME", curses.A_BOLD)
+        put(s, y, 1, f"{'MEMORY':>8} {'PROC':>4} {'PID':>7}  {'LIMIT':>8}  {'USED OF LIMIT':<16}  NAME", curses.A_BOLD)
         rows = self.rows()
         h -= 1
         top = self.scroll(len(rows), h)
@@ -347,25 +351,26 @@ class App:
             if selected:
                 put(s, yy, 0, " " * W, curses.A_REVERSE)
             base = curses.A_REVERSE if selected else 0
-            put(s, yy, 1, f"{rl.human(p['rss']):>8} {len(p['pids']):>4}  ", base)
+            put(s, yy, 1, f"{rl.human(p['rss']):>8} {len(p['pids']):>4} ", base)
+            put(s, yy, 15, f"{p['pid']:>7}  ", base | curses.color_pair(C_ACC))
             if lim:
                 usage = p["lim"]["cur"] or 0
                 usage = max(usage, p["rss"])
                 frac = usage / lim
-                put(s, yy, 16, f"{rl.human(lim):>8}{'~' if mode == 'soft' else ' '}",
+                put(s, yy, 24, f"{rl.human(lim):>8}{'~' if mode == 'soft' else ' '}",
                     base | curses.color_pair(C_ACC) | curses.A_BOLD)
-                bar(s, yy, 27, 10, frac)
-                put(s, yy, 38, f"{int(frac * 100):>4}%", base | level_color(frac))
+                bar(s, yy, 35, 10, frac)
+                put(s, yy, 46, f"{int(frac * 100):>4}%", base | level_color(frac))
             else:
-                put(s, yy, 16, f"{'—':>8}", base | curses.color_pair(C_DIM))
-                put(s, yy, 27, f"{p['rss'] * 100 / tot:>4.1f}% RAM", base | curses.color_pair(C_DIM))
-            put(s, yy, 45, p["name"], base | (curses.A_BOLD if lim else 0))
+                put(s, yy, 24, f"{'—':>8}", base | curses.color_pair(C_DIM))
+                put(s, yy, 35, f"{p['rss'] * 100 / tot:>4.1f}% RAM", base | curses.color_pair(C_DIM))
+            put(s, yy, 53, p["name"], base | (curses.A_BOLD if lim else 0))
         if not rows:
             put(s, y + 2, 3, "nothing found", curses.color_pair(C_DIM))
 
     def draw_limits(self, y, h, W):
         s = self.s
-        put(s, y, 1, f"{'USED':>8} {'LIMIT':>8} {'MODE':<8} {'':<12} {'SWAP':>7} {'OOM':>4}  PROCESSES",
+        put(s, y, 1, f"{'USED':>8} {'LIMIT':>8} {'MODE':<8} {'':<12} {'SWAP':>7} {'OOM':>4} {'PID':>7}  PROCESSES",
             curses.A_BOLD)
         rows = self.rows()
         h -= 1
@@ -389,7 +394,8 @@ class App:
                 sw = "off"
             put(s, yy, 41, f"{sw:>7} ", base)
             put(s, yy, 49, f"{l['oom']:>4}", base | (curses.color_pair(C_BAD) | curses.A_BOLD if l["oom"] else 0))
-            put(s, yy, 55, f"{len(l['pids'])}: {', '.join(l['names'])}", base | curses.A_BOLD)
+            put(s, yy, 54, f"{l['pid'] or '—':>7}", base | curses.color_pair(C_ACC))
+            put(s, yy, 63, f"{len(l['pids'])}: {', '.join(l['names'])}", base | curses.A_BOLD)
         if not rows:
             put(s, y + 2, 3, "no active limits — pick a process in tab 1 and press Enter",
                 curses.color_pair(C_DIM))
@@ -508,7 +514,7 @@ class App:
         self.d.refresh()
 
     def act_filter(self):
-        vals = form(self.s, "Filter by name", [Field("Name", self.filter, "empty — show all")])
+        vals = form(self.s, "Filter by name", [Field("Name", self.filter, "name or PID · empty — show all")])
         if vals is not None:
             self.filter = vals[0].strip()
             self.sel[0] = 0

@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 PREFIX = "ramlimit-"
 UID = os.getuid()
 
@@ -138,6 +138,24 @@ def proc_cgroup(pid):
     except OSError:
         pass
     return ""
+
+
+def proc_ppid(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            data = f.read()
+        return int(data[data.rfind(")") + 2:].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def main_pid(pids):
+    """The group's root process: the one whose parent is not in the group (lowest PID if several)."""
+    if not pids:
+        return None
+    group = set(pids)
+    roots = [p for p in pids if proc_ppid(p) not in group]
+    return min(roots or pids)
 
 
 def all_pids():
@@ -413,7 +431,7 @@ def cmd_list(a):
     if not units:
         print("no active limits")
         return
-    print(f"{'UNIT':<42} {'CGROUP':>9} {'RSS':>9} {'LIMIT':>9} {'SWAP':>8} {'OOM':>4}  PROCESSES")
+    print(f"{'UNIT':<42} {'CGROUP':>9} {'RSS':>9} {'LIMIT':>9} {'SWAP':>8} {'OOM':>4} {'PID':>7}  PROCESSES")
     for unit, p in units:
         cur, mx, hi = num(p.get("MemoryCurrent")), num(p.get("MemoryMax")), num(p.get("MemoryHigh"))
         lim = human(mx) if mx else (human(hi) + "~" if hi else "none")
@@ -423,7 +441,7 @@ def cmd_list(a):
         pct = f" {cur * 100 // mx}%" if cur and mx else ""
         rss = sum(proc_rss(x) for x in pids)
         print(f"{unit:<42} {human(cur):>9} {human(rss):>9} {lim:>9} {human(num(p.get('MemorySwapCurrent'))):>8} "
-              f"{oom_kills(cg):>4}  {len(pids)}: {', '.join(names)[:40]}{pct}")
+              f"{oom_kills(cg):>4} {main_pid(pids) or '—':>7}  {len(pids)}: {', '.join(names)[:40]}{pct}")
 
 
 def top_procs(n):
@@ -445,10 +463,10 @@ def top_procs(n):
 
 
 def cmd_top(a):
-    print(f"{'#':>3} {'MEMORY':>9} {'PROCS':>5}  NAME")
+    print(f"{'#':>3} {'MEMORY':>9} {'PROCS':>5} {'PID':>7}  NAME")
     for i, (rss, name, pids) in enumerate(top_procs(a.n), 1):
         lim = unit_of_pid(pids[0])
-        print(f"{i:>3} {human(rss):>9} {len(pids):>5}  {name}{'  [' + lim + ']' if lim else ''}")
+        print(f"{i:>3} {human(rss):>9} {len(pids):>5} {main_pid(pids):>7}  {name}{'  [' + lim + ']' if lim else ''}")
 
 
 def cmd_tui(a):

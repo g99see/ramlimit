@@ -9,9 +9,9 @@ Limit RAM usage of Linux processes with cgroups v2 (systemd scopes). Command-lin
 
   1 Processes (63)   2 Limits (1)
 
-   MEMORY PROC     LIMIT  USED OF LIMIT     NAME
-     2.7G    8         —   17.9% RAM         WebKitWebProces
-     4.1M    1    200.0M   ░░░░░░░░░░    2%  sleep
+   MEMORY PROC     PID     LIMIT  USED OF LIMIT     NAME
+     1.0G    3  698674         —    6.6% RAM         Isolated Web Co
+     4.1M    1  737463    200.0M   ░░░░░░░░░░    2%  sleep
 ```
 
 ## Usage
@@ -44,7 +44,7 @@ A hard limit (the default) sets `MemoryMax` plus `MemoryHigh` at 90% of it: the 
 | Enter | set or change a limit |
 | r | remove a limit |
 | n | run a new program with a limit |
-| / | filter by name (Esc clears) |
+| / | filter by name or PID (Esc clears) |
 | Tab, 1, 2 | switch tab |
 | q | quit |
 
